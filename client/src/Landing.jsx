@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "./runner";
 
-const CARDS = [["⚡", "Live Code Execution", "Run JavaScript in the browser against test cases and see results instantly."],
+const CARDS = [["⚡", "Live Code Execution", "Run JavaScript, Python, C++ or Java against test cases and see results instantly."],
   ["🧠", "AI Understanding Check", "Hints and adaptive follow-up questions test whether you understand your own code."],
   ["📊", "Detailed Interview Reports", "Scorecards, code replay and progress analytics for the interviewer."]];
 const FAQS = [["Do candidates need an account?", "No. Open the invite link, enter your name and join."],
-  ["Which languages are supported?", "JavaScript works everywhere. Python, C++ and Java work when the server runs locally."],
+  ["Which languages are supported?", "JavaScript, Python, C++ and Java."],
   ["How does the AI check work?", "The interviewer starts a follow-up question, and the next one adapts to your answer. It needs an AI key."]];
 
 export default function Landing({ form, setForm, setScreen, user }) {
