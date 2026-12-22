@@ -1,50 +1,38 @@
-import { spawn } from "child_process";
-import fs from "fs/promises";
-import os from "os";
-import path from "path";
+// Code runs on Wandbox (https://wandbox.org), an external sandbox, never on our own server.
+const API = "https://wandbox.org/api";
+const LANGS = { python: ["Python", "cpython-3"], cpp: ["C++", "gcc-"], java: ["Java", "openjdk-"] };
+let list;
 
-const win = process.platform === "win32";
-const LANGS = {
-  python: { file: "main.py", run: [win ? "python" : "python3", "main.py"] },
-  cpp: { file: "main.cpp", compile: ["g++", "main.cpp", "-O2", "-o", "main.exe"], run: ["main.exe"] },
-  java: { file: "Main.java", compile: ["javac", "Main.java"], run: ["java", "Main"] },
+const getJson = async (url, opts) => {
+  const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`status ${r.status}`);
+  return r.json();
 };
-const NAMES = { python: "Python", cpp: "g++ (C++)", java: "Java JDK (javac)" };
 
-function exec(cmd, args, cwd, stdin = "", timeout = 3000) {
-  return new Promise((resolve) => {
-    const start = Date.now();
-    const full = cmd === "main.exe" ? path.join(cwd, cmd) : cmd;
-    const p = spawn(full, args, { cwd });
-    let stdout = "", stderr = "", timedOut = false;
-    const t = setTimeout(() => { timedOut = true; p.kill("SIGKILL"); }, timeout);
-    p.stdout.on("data", (d) => { if (stdout.length < 20000) stdout += d; });
-    p.stderr.on("data", (d) => { if (stderr.length < 20000) stderr += d; });
-    p.stdin.on("error", () => {});
-    p.stdin.end(stdin);
-    p.on("error", (e) => { clearTimeout(t); resolve({ missing: e.code === "ENOENT", stdout, stderr: e.message, ms: 0 }); });
-    p.on("close", () => { clearTimeout(t); resolve({ stdout, stderr, timedOut, ms: Date.now() - start }); });
-  });
-}
-
-// WARNING: runs code directly on this computer. Use only for local practice.
 export async function runCode(lang, code, tests) {
   const cfg = LANGS[lang];
   if (!cfg) return { error: "Language not supported" };
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "cp-"));
+  // Wandbox saves Java as prog.java, so the class must not be public
+  if (lang === "java") code = code.replace(/\bpublic\s+(?=(final\s+)?class\b)/g, "");
   try {
-    await fs.writeFile(path.join(dir, cfg.file), code);
-    if (cfg.compile) {
-      const c = await exec(cfg.compile[0], cfg.compile.slice(1), dir, "", 15000);
-      if (c.missing) return { error: `${NAMES[lang]} is not installed on this computer.` };
-      if (c.stderr.trim() || c.timedOut) return { error: "Compile error:\n" + (c.stderr || "timeout") };
-    }
+    list ||= await getJson(`${API}/list.json`);
+    const compiler = list.find((c) => c.language === cfg[0] && c.name.startsWith(cfg[1]) && !c.name.includes("head"))?.name;
+    if (!compiler) return { error: `No ${cfg[0]} compiler available right now` };
     const results = [];
-    for (const input of tests) {
-      const r = await exec(cfg.run[0], cfg.run.slice(1), dir, input);
-      if (r.missing) return { error: `${NAMES[lang]} is not installed on this computer.` };
-      results.push(r);
+    for (const stdin of tests) {
+      const start = Date.now();
+      const r = await getJson(`${API}/compile.json`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ compiler, code, stdin }) });
+      const failed = String(r.status) !== "0";
+      if (failed && r.compiler_error && !r.program_output && !r.program_error && !r.signal) return { error: "Compile error:\n" + r.compiler_error.slice(0, 3000) };
+      results.push({
+        stdout: (r.program_output || "").slice(0, 20000),
+        stderr: (r.program_error || (failed ? r.signal || "Program exited with an error" : "")).slice(0, 3000),
+        timedOut: r.signal === "Killed",
+        ms: Date.now() - start,
+      });
     }
     return { results };
-  } finally { fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+  } catch (e) {
+    return { error: "Code runner is not reachable right now, try again (" + e.message + ")" };
+  }
 }
