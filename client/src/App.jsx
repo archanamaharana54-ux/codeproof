@@ -3,6 +3,7 @@ import Editor from "@monaco-editor/react";
 import { io } from "socket.io-client";
 import { PROBLEMS, LANGS, starter } from "./problems";
 import Landing from "./Landing";
+import InterviewTools from "./InterviewTools";
 import Analytics from "./Analytics";
 import { runTests, injectBug, questionFor, SERVER, api, getToken } from "./runner";
 
@@ -301,6 +302,7 @@ function Room({ form }) {
           {!candidate && <small className="muted">Only the candidate can run code</small>}</div>
       </section>
       <aside className="pane side">
+        <InterviewTools socket={socket} candidate={candidate} events={events} code={code} lang={lang} problem={problem} />
         <h3>Participants <span className="chip">{members.length}</span></h3>
         {members.map((m, i) => <div key={i} className="who"><span className="av">{m.name[0]?.toUpperCase()}</span><span>{m.name}<br /><small className="muted">{m.role === "interviewer" ? "Interviewer" : "Candidate"}</small></span></div>)}
         <div className="tabs"><button className={side === "chat" ? "on" : ""} onClick={() => setSide("chat")}>Chat</button>
