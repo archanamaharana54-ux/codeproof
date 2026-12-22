@@ -110,8 +110,7 @@ app.get("/interviews", (req, res) => {
 // ---- run code ----
 app.post("/run", async (req, res) => {
   const { lang, code, tests } = req.body || {};
-  if (typeof code !== "string" || !Array.isArray(tests) || tests.length > 10) return res.status(400).json({ error: "Bad request" });
-  if (process.env.NODE_ENV === "production") return res.json({ error: "Online version runs JavaScript only" });
+  if (typeof code !== "string" || code.length > 20000 || !Array.isArray(tests) || tests.length > 10) return res.status(400).json({ error: "Bad request" });
   res.json(await runCode(lang, code, tests.map(String)));
 });
 
