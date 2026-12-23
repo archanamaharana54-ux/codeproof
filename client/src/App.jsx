@@ -4,6 +4,8 @@ import { io } from "socket.io-client";
 import { PROBLEMS, LANGS, starter } from "./problems";
 import Landing from "./Landing";
 import InterviewTools from "./InterviewTools";
+import VideoCall from "./VideoCall";
+import Schedule, { CandidateDashboard } from "./Schedule";
 import Analytics from "./Analytics";
 import { runTests, injectBug, questionFor, SERVER, api, getToken } from "./runner";
 
@@ -23,6 +25,7 @@ export default function App() {
   useEffect(() => { if (getToken()) api("/auth/me").then((r) => !r.error && setUser(r)); }, []);
   const logout = () => { localStorage.removeItem("cp_token"); setUser(null); setScreen("home"); };
   if (screen === "room") return <Room form={form} />;
+  if (screen === "dashboard" && user?.role === "candidate") return <CandidateDashboard user={user} onLogout={logout} onBack={() => setScreen("home")} onJoin={(id) => { setForm({ roomId: id, role: "candidate", name: user.name }); setScreen("room"); }} />;
   if (screen === "dashboard") return user
     ? <Dashboard user={user} onLogout={logout} onBack={() => setScreen("home")} onOpen={(id) => { setForm({ roomId: id, role: "interviewer", name: user.name }); setScreen("room"); }} />
     : <Auth onDone={setUser} onBack={() => setScreen("home")} />;
@@ -43,6 +46,7 @@ function Auth({ onDone, onBack }) {
       <div className="hcard" style={{ maxWidth: 360, margin: "0 auto" }}>
         <div className="tabs"><button className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>Login</button>
           <button className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>Sign up</button></div>
+        {mode === "signup" && <select value={f.role || "interviewer"} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="interviewer">I am an interviewer</option><option value="candidate">I am a candidate</option></select>}
         {mode === "signup" && <input placeholder="Naam" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}
         <input placeholder="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <input type="password" placeholder="Password (6+ characters)" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} onKeyDown={(e) => e.key === "Enter" && go()} />
@@ -89,7 +93,7 @@ function Dashboard({ user, onOpen, onBack, onLogout }) {
         {ai && <span className={"chip " + (ai.enabled ? "okc" : "")}>{ai.enabled ? `AI on (${ai.provider})` : "AI off (no API key found)"}</span>}
         {ai?.lastError && <span className="chip bad" title={ai.lastError}>AI error: {ai.lastError.slice(0, 60)}</span>}
         <div><button onClick={onBack}>Back</button> <button onClick={onLogout}>Logout</button></div></header>
-      <div className="tabs">{[["create", "Create interview"], ["past", `Past interviews (${list.length})`], ["stats", "Analytics"], ["questions", `My questions (${mine.length})`]].map(([k, l]) =>
+      <div className="tabs">{[["create", "Create interview"], ["past", `Past interviews (${list.length})`], ["stats", "Analytics"], ["schedule", "Schedule"], ["questions", `My questions (${mine.length})`]].map(([k, l]) =>
         <button key={k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); setErr(""); }}>{l}</button>)}</div>
       {err && <p className="bad">{err}</p>}
       {tab === "create" && <section>
@@ -118,6 +122,7 @@ function Dashboard({ user, onOpen, onBack, onLogout }) {
             <span><button onClick={() => copy(i.roomId)}>{copied === i.roomId ? "Copied" : "Invite link"}</button> <button onClick={() => onOpen(i.roomId)}>Open</button></span>
           </div>))}
       </section>}
+      {tab === "schedule" && <Schedule list={list} reload={load} />}
       {tab === "stats" && <Analytics list={list} />}
       {tab === "questions" && <section>
         <h3>Create a new question</h3>
@@ -302,6 +307,7 @@ function Room({ form }) {
           {!candidate && <small className="muted">Only the candidate can run code</small>}</div>
       </section>
       <aside className="pane side">
+        <VideoCall socket={socket} />
         <InterviewTools socket={socket} candidate={candidate} events={events} code={code} lang={lang} problem={problem} />
         <h3>Participants <span className="chip">{members.length}</span></h3>
         {members.map((m, i) => <div key={i} className="who"><span className="av">{m.name[0]?.toUpperCase()}</span><span>{m.name}<br /><small className="muted">{m.role === "interviewer" ? "Interviewer" : "Candidate"}</small></span></div>)}
