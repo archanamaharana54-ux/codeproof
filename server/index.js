@@ -62,12 +62,27 @@ const json = (t) => { try { return JSON.parse(t.match(/\{[\s\S]*\}/)[0]); } catc
 const score = (v) => (Number.isFinite(+v) ? Math.max(0, Math.min(10, Math.round(+v))) : null);
 
 // ---- accounts ----
-const pub = (u) => ({ name: u.name, email: u.email });
+const pub = (u) => ({ name: u.name, email: u.email, role: u.role || "interviewer" });
+// role-based access: candidate accounts cannot use interviewer routes
+app.use(["/interviews", "/questions", "/schedule"], (req, res, next) => (userOf(req)?.role === "candidate" ? res.status(403).json({ error: "Interviewers only" }) : next()));
+app.post("/schedule", (req, res) => {
+  const u = userOf(req), room = rooms.get(String(req.body?.roomId));
+  if (!u || !room || room.owner !== u.id) return res.status(403).json({ error: "Not your interview" });
+  if (req.body.cancel) { delete room.meta.candidateEmail; room.meta.when = ""; persist(); return res.json({ ok: true }); }
+  const email = clip(req.body.email, 100).trim().toLowerCase(), when = clip(req.body.when, 30), t = Date.parse(when);
+  if (!email || !t) return res.status(400).json({ error: "Email and time are required" });
+  if ([...rooms.values()].some((r) => r !== room && r.owner === u.id && Math.abs(Date.parse(r.meta.when) - t) < 30 * 60000)) return res.status(409).json({ error: "You already have an interview within 30 minutes of this time" });
+  Object.assign(room.meta, { candidateEmail: email, when }); persist(); res.json({ ok: true });
+});
+app.get("/my-interviews", (req, res) => {
+  const u = userOf(req); if (!u) return res.status(401).json({ error: "Please log in" });
+  res.json([...rooms].filter(([, r]) => r.meta?.candidateEmail === u.email).map(([roomId, r]) => ({ roomId, title: r.setup?.problem?.title, lang: r.setup?.lang, when: r.meta.when })));
+});
 app.post("/auth/signup", (req, res) => {
   const { name, email, password } = req.body || {}, em = clip(email, 100).trim().toLowerCase();
   if (!clip(name, 40).trim() || !/^\S+@\S+\.\S+$/.test(em) || String(password || "").length < 6) return res.status(400).json({ error: "A name, a valid email and a password of 6+ characters are required" });
   if (db.users.some((u) => u.email === em)) return res.status(409).json({ error: "This email is already registered" });
-  const user = { id: randomUUID(), name: clip(name, 40).trim(), email: em, pw: hashPw(String(password)) };
+  const user = { id: randomUUID(), name: clip(name, 40).trim(), email: em, pw: hashPw(String(password)), role: req.body.role === "candidate" ? "candidate" : "interviewer" };
   db.users.push(user); save(); res.json({ token: sign(user.id), user: pub(user) });
 });
 app.post("/auth/login", (req, res) => {
@@ -245,6 +260,7 @@ io.on("connection", (socket) => {
     log("note", `Big-O claim ${clip(claim, 20)}: ${v ? v.slice(0, 200) : "AI not available"}`);
   });
   socket.on("report", (reply) => { if (room && role === "interviewer" && typeof reply === "function") reply(room.meta); });
+  socket.on("rtc", (d) => room && socket.to(roomId).emit("rtc", d));
   socket.on("note", (t) => room && log("note", clip(t, 300)));
   socket.on("challenge", (c) => room && role === "interviewer" && socket.to(roomId).emit("challenge", c));
 });
