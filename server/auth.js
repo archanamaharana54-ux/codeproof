@@ -8,13 +8,14 @@ export const checkPw = (pw, stored) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 const mac = (p) => createHmac("sha256", db.secret).update(p).digest("base64url");
-export const sign = (uid) => { const p = Buffer.from(JSON.stringify({ uid, exp: Date.now() + 7 * 864e5 })).toString("base64url"); return p + "." + mac(p); };
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+export const sign = (uid) => { const now = Math.floor(Date.now() / 1000); const p = b64({ alg: "HS256", typ: "JWT" }) + "." + b64({ sub: uid, iat: now, exp: now + 7 * 86400 }); return p + "." + mac(p); };
 export const verify = (tok) => {
   try {
-    const [p, s] = String(tok).split(".");
-    const e = mac(p);
+    const [h, p, s] = String(tok).split(".");
+    const e = mac(h + "." + p);
     if (!s || s.length !== e.length || !timingSafeEqual(Buffer.from(s), Buffer.from(e))) return null;
     const d = JSON.parse(Buffer.from(p, "base64url"));
-    return d.exp > Date.now() ? db.users.find((u) => u.id === d.uid) || null : null;
+    return d.exp * 1000 > Date.now() ? db.users.find((u) => u.id === d.sub) || null : null;
   } catch { return null; }
 };
